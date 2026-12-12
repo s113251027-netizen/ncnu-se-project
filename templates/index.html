@@ -1,0 +1,493 @@
+
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>暨大管院空間借用系統</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: Arial, sans-serif;
+            background: #f1f5f9;
+            margin: 0;
+            text-align: center;
+        }
+
+        header {
+            background: #16324f;
+            color: white;
+            padding: 25px;
+        }
+
+        main {
+            background: white;
+            max-width: 750px;
+            margin: 50px auto;
+            padding: 40px;
+            border-radius: 15px;
+        }
+
+        button {
+            background: #16324f;
+            color: white;
+            padding: 15px 25px;
+            border: none;
+            border-radius: 8px;
+            margin: 10px;
+            cursor: pointer;
+        }
+
+        button:hover {
+            background: #245780;
+        }
+
+        form {
+            text-align: left;
+        }
+
+        label {
+            display: block;
+            margin-top: 15px;
+            font-weight: bold;
+        }
+
+        input, select, textarea {
+            width: 100%;
+            padding: 12px;
+            margin-top: 8px;
+            border: 1px solid #ccc;
+            border-radius: 6px;
+        }
+
+        .hidden {
+            display: none;
+        }
+
+        .item {
+            background: #f1f5f9;
+            padding: 12px;
+            margin: 10px 0;
+            border-radius: 6px;
+        }
+    </style>
+</head>
+
+<body>
+
+<header>
+    <h1>暨大管院空間借用系統</h1>
+    <p>管理學院及物品借用系統</p>
+</header>
+
+<main id="home">
+    {% if session.get('user_id') %}
+<p>
+    目前登入者：{{ session.get('name') }}
+    （{{ '管理員' if session.get('role') == 'admin' else '學生' }}）
+</p>
+
+<form action="/logout" method="POST" style="display: flex; justify-content: center;">
+    <button type="submit">登出</button>
+</form>
+{% else %}
+<a href="/login">
+    <button type="button">登入</button>
+</a>
+{% endif %}
+    <h2>歡迎使用預約借用系統</h2>
+    <p>請選擇您需要的服務</p>
+
+    <button onclick="showPage('reservation')">
+        教室預約
+    </button>
+    
+    <button onclick="showPage('records')">
+    借用紀錄
+</button>
+
+{% if session.get('role') == 'admin' %}
+<button onclick="showPage('admin')">
+    管理員審核
+</button>
+{% endif %}
+
+<button onclick="showPage('weekly')">
+    每週借用紀錄
+</button>
+</main>
+
+<main id="reservation" class="hidden">
+
+    <h2>教室預約申請</h2>
+
+    <form action="/reserve" method="POST">
+
+        <label>申請人姓名</label>
+        <input type="text" name="applicant_name" required>
+
+        <label>學號</label>
+        <input type="text" name="student_id" required>
+
+        <label>借用教室</label>
+        <select name="room_id" id="reserveRoom" onchange="filterKeys()" required>
+            <option value="">請選擇教室</option>
+
+            {% for room in rooms %}
+            <option value="{{ room.room_id }}">
+                {{ room.room_name }}
+                （容納 {{ room.capacity }} 人）
+            </option>
+            {% endfor %}
+
+        </select>
+
+        <label>借用日期</label>
+        <input type="date" name="reservation_date" required>
+
+        <label>開始時間</label>
+        <input type="time" name="start_time" required>
+
+        <label>結束時間</label>
+        <input type="time" name="end_time" required>
+
+        <label>借用用途</label>
+        <textarea name="purpose" rows="4" required></textarea>
+
+        <h3>器材庫存資訊</h3>
+
+        {% for item in items %}
+        <div class="item" data-item-name="{{ item.item_name }}">
+            <label>
+            {{ item.item_name }}
+            ｜剩餘數量：{{ item.available_quantity }}
+            </label>
+
+            <input type="number"
+                     name="item_{{ item.item_id }}"
+                     min="0"
+                     max="{{ item.available_quantity }}"
+                     value="0"
+                     required>
+        </div>
+        {% endfor %}
+
+        <button type="submit">送出申請</button>
+
+        <button type="button" onclick="showPage('home')">
+            返回首頁
+        </button>
+
+    </form>
+</main>
+
+<main id="records" class="hidden">
+    <h2>借用紀錄</h2>
+
+    <table border="1" cellpadding="8" style="width:100%; border-collapse:collapse;">
+        <thead>
+            <tr>
+                <th>預約編號</th>
+                <th>申請人</th>
+                <th>學號</th>
+                <th>場地</th>
+                <th>預約日期</th>
+                <th>開始時間</th>
+                <th>結束時間</th>
+                <th>借用用途</th>
+                <th>審核狀態</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for r in reservations %}
+            <tr>
+                <td>{{ r.reservation_id }}</td>
+                <td>{{ r.applicant_name }}</td>
+                <td>{{ r.student_id }}</td>
+                <td>{{ r.room_name }}</td>
+                <td>{{ r.reservation_date }}</td>
+                <td>{{ r.start_time }}</td>
+                <td>{{ r.end_time }}</td>
+                <td>{{ r.purpose }}</td>
+                <td>
+                    {% if r.status == 'pending' %}
+                        待審核
+                    {% elif r.status == 'approved' %}
+                        已核准
+                    {% elif r.status == 'rejected' %}
+                        已拒絕
+                    {% else %}
+                        {{ r.status }}
+                    {% endif %}
+                </td>
+            </tr>
+            {% else %}
+            <tr>
+                <td colspan="9">目前沒有預約紀錄</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <button onclick="showPage('home')">返回首頁</button>
+</main>
+{% if session.get('role') == 'admin' %}
+<main id="admin" class="hidden">
+    <h2>管理員審核</h2>
+
+    <table border="1" cellpadding="8"
+           style="width:100%; border-collapse:collapse;">
+        <thead>
+            <tr>
+                <th>編號</th>
+                <th>申請人</th>
+                <th>場地</th>
+                <th>日期</th>
+                <th>開始時間</th>
+                <th>結束時間</th>
+                <th>用途</th>
+                <th>審核操作</th>
+            </tr>
+        </thead>
+
+        <tbody>
+            {% for r in reservations if r.status == 'pending' %}
+            <tr>
+                <td>{{ r.reservation_id }}</td>
+                <td>{{ r.applicant_name }}</td>
+                <td>{{ r.room_name }}</td>
+                <td>{{ r.reservation_date }}</td>
+                <td>{{ r.start_time }}</td>
+                <td>{{ r.end_time }}</td>
+                <td>{{ r.purpose }}</td>
+                <td>
+                    <form action="{{ url_for('review', reservation_id=r.reservation_id) }}" method="POST">
+                <textarea
+                     name="review_comment"
+                     placeholder="審核意見（選填）"
+                     rows="3"
+                     style="width: 100%; margin-bottom: 10px;"
+                ></textarea>
+                        <button type="submit" name="status"
+                                value="approved"
+                                style="background:green;">
+                            核准
+                        </button>
+
+                        <button type="submit" name="status"
+                                value="rejected"
+                                style="background:#c62828;">
+                            拒絕
+                        </button>
+
+                    </form>
+                </td>
+            </tr>
+            {% else %}
+            <tr>
+                <td colspan="8">目前沒有待審核的預約</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    <h2>器材領取與歸還管理</h2>
+
+    <table border="1" cellpadding="8"
+              style="width:100%; border-collapse:collapse;">
+           <thead>
+               <tr>
+                   <th>預約編號</th>
+                   <th>申請人</th>
+                   <th>場地</th>
+                   <th>日期</th>
+                   <th>器材操作</th>
+                </tr>
+            </thead>
+
+            <tbody>
+                {% for r in reservations if r.status == 'approved' %}
+                <tr>
+                    <td>{{ r.reservation_id }}</td>
+                    <td>{{ r.applicant_name }}</td>
+                    <td>{{ r.room_name }}</td>
+                    <td>{{ r.reservation_date }}</td>
+                    
+                    <td>
+                        {% if r.item_count == 0 %}
+                            <span>無借用器材</span>
+                        {% elif r.returned_at %}
+                            <span>已歸還</span>
+                        {% elif r.borrowed_at %}
+                            <form action="/return/{{ r.reservation_id }}" method="POST">
+                                <button type="submit">確認歸還</button>
+                            </form>
+                        {% else %}
+                            <form action="/borrow/{{ r.reservation_id }}" method="POST">
+                                <button type="submit">確認領取</button>
+                            </form>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="5">目前沒有已核准的預約</td>
+                </tr>   
+                {% endfor %}
+            </tbody>
+          </table>
+                
+          <button onclick="showPage('home')">返回首頁</button>
+</main>
+
+{% endif %}
+<main id="weekly" class="hidden">
+    <h2>每週教室借用狀況</h2>
+
+    <label>選擇教室</label>
+    <select id="weeklyRoom">
+        {% for room in rooms %}
+        <option value="{{ room.room_id }}">
+            {{ room.room_name }}
+        </option>
+        {% endfor %}
+    </select>
+
+    <label>選擇日期</label>
+    <input type="date" id="weeklyDate">
+
+    <button onclick="loadWeekly()">
+        查詢當週借用狀況
+    </button>
+
+    <h3 id="weekRange"></h3>
+
+    <table border="1" cellpadding="8">
+        <thead>
+            <tr>
+                <th>日期</th>
+                <th>開始時間</th>
+                <th>結束時間</th>
+                <th>借用狀態</th>
+                <th>審核意見</th>          
+            </tr>
+        </thead>
+        <tbody id="weeklyResult"></tbody>
+    </table>
+
+    <button onclick="showPage('home')">
+        返回首頁
+    </button>
+</main>
+
+<script>
+const weeklyReservations = [
+    {% for r in reservations %}
+    {
+        room_id: {{ r.room_id | string | tojson }},
+        date: {{ r.reservation_date | string | tojson }},
+        start: {{ r.start_time | string | tojson }},
+        end: {{ r.end_time | string | tojson }},
+        status: {{ r.status | tojson }},
+        review_comment: {{ r.review_comment | default('', true) | tojson }}
+    },
+    {% endfor %}
+];
+
+function loadWeekly() {
+    const room = document.getElementById("weeklyRoom").value;
+    const date = document.getElementById("weeklyDate").value;
+
+    if (!date) {
+        alert("請選擇日期");
+        return;
+    }
+
+    const monday = new Date(date + "T00:00:00");
+    monday.setDate(
+        monday.getDate() - (monday.getDay() + 6) % 7
+    );
+
+    const sunday = new Date(monday);
+    sunday.setDate(monday.getDate() + 6);
+
+    function formatDate(d) {
+        return d.getFullYear() + "-" +
+            String(d.getMonth() + 1).padStart(2, "0") + "-" +
+            String(d.getDate()).padStart(2, "0");
+    }
+
+    const start = formatDate(monday);
+    const end = formatDate(sunday);
+
+    document.getElementById("weekRange").textContent =
+        start + " ～ " + end;
+
+    const result = weeklyReservations.filter(r =>
+        r.room_id === room &&
+        r.date >= start &&
+        r.date <= end &&
+        r.status === "approved"
+    );
+
+    result.sort((a, b) =>
+        (a.date + a.start).localeCompare(b.date + b.start)
+    );
+
+    const tbody = document.getElementById("weeklyResult");
+    tbody.innerHTML = "";
+
+    if (result.length === 0) {
+        tbody.innerHTML =
+            '<tr><td colspan="5">本週沒有已核准的借用紀錄</td></tr>';
+        return;
+    }
+
+    result.forEach(r => {
+    const tr = tbody.insertRow();
+
+    tr.insertCell().textContent = r.date;
+    tr.insertCell().textContent = r.start;
+    tr.insertCell().textContent = r.end;
+    tr.insertCell().textContent = "已核准";
+    tr.insertCell().textContent = r.review_comment || "無";
+});
+}
+    function showPage(page) {
+        document.querySelectorAll("main").forEach(function(element) {
+            element.classList.add("hidden");
+        });
+
+        document.getElementById(page).classList.remove("hidden");
+    }
+function filterKeys() {
+    const room = document.getElementById("reserveRoom").value;
+
+    const keyRooms = {
+        "會議室A鑰匙": "1",
+        "會議室B鑰匙": "2",
+        "多功能教室鑰匙": "3"
+    };
+
+    document.querySelectorAll("#reservation .item").forEach(item => {
+        const name = item.dataset.itemName;
+
+        if (name in keyRooms) {
+            const show = keyRooms[name] === room;
+            item.style.display = show ? "" : "none";
+
+            if (!show) {
+                item.querySelector("input").value = 0;
+            }
+        }
+    });
+}
+
+filterKeys();
+</script>
+
+</body>
+</html>
