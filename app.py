@@ -213,9 +213,9 @@ def reserve():
             if quantity == 0:
                 continue
             key_rooms = {
-                "會議室A鑰匙": "1",
-                "會議室B鑰匙": "2",
-                "多功能教室鑰匙": "3"
+                "406鑰匙": "1",
+                "428鑰匙": "2",
+                "管371鑰匙": "3"
             }
 
             if item_name in key_rooms:
