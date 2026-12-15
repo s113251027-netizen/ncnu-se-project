@@ -101,6 +101,19 @@
 {% endif %}
     <h2>歡迎使用預約借用系統</h2>
     <p>請選擇您需要的服務</p>
+    <button onclick="location.href='/rooms'">
+    管院空間查詢
+</button>
+
+<button onclick="location.href='/rooms/map'">
+    管院平面圖
+</button>
+
+{% if session.get('role') == 'admin' %}
+<button onclick="location.href='/rooms/admin'">
+    教室管理
+</button>
+{% endif %}
 
     <button onclick="showPage('reservation')">
         教室預約
@@ -137,7 +150,7 @@
         <select name="room_id" id="reserveRoom" onchange="filterKeys()" required>
             <option value="">請選擇教室</option>
 
-            {% for room in rooms %}
+            {% for room in rooms if room.status == 'available' %}
             <option value="{{ room.room_id }}">
                 {{ room.room_name }}
                 （容納 {{ room.capacity }} 人）
@@ -487,6 +500,22 @@ function filterKeys() {
 }
 
 filterKeys();
+const params = new URLSearchParams(window.location.search);
+const selectedRoom = params.get("room_id");
+
+if (selectedRoom) {
+    const select = document.getElementById("reserveRoom");
+
+    const exists = Array.from(select.options).some(
+        option => option.value === selectedRoom
+    );
+
+    if (exists) {
+        select.value = selectedRoom;
+        showPage("reservation");
+        filterKeys();
+    }
+}
 </script>
 
 </body>

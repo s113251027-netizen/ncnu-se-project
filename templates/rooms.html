@@ -1,0 +1,221 @@
+
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>暨大管院空間查詢系統</title>
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: Arial, sans-serif;
+            background: #eef3f8;
+            color: #243447;
+        }
+
+        header {
+            background: #17446e;
+            color: white;
+            text-align: center;
+            padding: 45px 20px;
+        }
+
+        nav {
+            background: #123653;
+            padding: 15px;
+            text-align: center;
+        }
+
+        nav a {
+            color: white;
+            margin: 0 15px;
+            text-decoration: none;
+        }
+
+        .container {
+            max-width: 1100px;
+            margin: 35px auto;
+            padding: 20px;
+        }
+
+        .search {
+            width: 100%;
+            padding: 15px;
+            border: 1px solid #ccc;
+            border-radius: 8px;
+            font-size: 16px;
+            margin-bottom: 25px;
+        }
+
+        .room-grid {
+            display: grid;
+            grid-template-columns:
+                repeat(auto-fit, minmax(250px, 1fr));
+            gap: 20px;
+        }
+
+        .room-card {
+            background: white;
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: 0 4px 15px #00000012;
+        }
+
+        .room-image {
+            background: #dbe7f2;
+            font-size: 65px;
+            text-align: center;
+            padding: 45px;
+        }
+
+        .room-info {
+            padding: 25px;
+        }
+
+        .status {
+            color: #16803d;
+            font-weight: bold;
+        }
+
+        .btn {
+            display: block;
+            background: #17446e;
+            color: white;
+            padding: 12px;
+            text-align: center;
+            border-radius: 6px;
+            text-decoration: none;
+            margin-top: 20px;
+        }
+
+        .btn:hover {
+            background: #246397;
+        }
+
+        footer {
+            text-align: center;
+            color: #777;
+            padding: 30px;
+        }
+    </style>
+</head>
+
+<body>
+
+<header>
+    <h1>暨大管院空間查詢系統</h1>
+    <p>National Chi Nan University</p>
+    <p>管理學院教室與空間資訊</p>
+</header>
+
+<nav>
+    <a href="/rooms">空間查詢</a>
+    <a href="/rooms/map">管院平面圖</a>
+    <a href="/">場地預約</a>
+
+    {% if session.get("role") == "admin" %}
+        <a href="/rooms/admin">教室管理</a>
+    {% endif %}
+
+    {% if session.get("role") %}
+        <form action="/logout" method="POST"
+              style="display:inline;">
+            <button type="submit"
+                    style="background:none;border:none;color:white;font-size:16px;cursor:pointer;">
+                登出
+            </button>
+        </form>
+    {% else %}
+        <a href="/login">使用者登入</a>
+    {% endif %}
+</nav>
+
+<div class="container">
+
+    <h2>管院教室一覽</h2>
+
+    <input
+        type="text"
+        id="search"
+        class="search"
+        placeholder="搜尋教室名稱或位置..."
+        oninput="searchRooms()"
+    >
+
+    <div class="room-grid">
+
+        {% for room in rooms %}
+
+        <div class="room-card">
+
+            {% if room.image_url %}
+                <img src="{{ url_for('static', filename=room.image_url) }}"
+                    alt="{{ room.room_name }}"
+                    style="width:100%; height:200px; object-fit:cover;">
+            {% else %}
+                    <div class="room-image">🏫</div>
+            {% endif %}
+
+            <div class="room-info">
+
+                <h2>{{ room.room_name }}</h2>
+
+                <p>位置：{{ room.location }}</p>
+
+                <p>容納人數：{{ room.capacity }} 人</p>
+
+                {% if room.status == "available" %}
+                    <p class="status">● 開放使用</p>
+                {% else %}
+                    <p>● 暫停使用</p>
+                {% endif %}
+                <a class="btn"
+                href="{{ url_for('room_panorama', room_id=room.room_id) }}">
+                    查看教室詳細資訊
+                </a>
+                {% if room.status == "available" %}
+    <a class="btn"
+       href="{{ url_for('home', room_id=room.room_id) }}">
+        前往場地預約
+    </a>
+{% else %}
+    <p style="color:#999; text-align:center;">
+        此教室暫停借用
+    </p>
+{% endif %}
+
+            </div>
+
+        </div>
+
+        {% endfor %}
+
+    </div>
+
+</div>
+
+<footer>
+    國立暨南國際大學管理學院｜空間查詢模組
+</footer>
+
+<script>
+    function searchRooms() {
+        const keyword = document
+            .getElementById("search")
+            .value.toLowerCase();
+
+        document.querySelectorAll(".room-card")
+            .forEach(card => {
+                card.style.display = card.textContent
+                    .toLowerCase().includes(keyword)
+                    ? "" : "none";
+            });
+    }
+</script>
+
+</body>
+</html>

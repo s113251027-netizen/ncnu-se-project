@@ -1,0 +1,338 @@
+
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>管院教室管理後台</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: Arial, sans-serif;
+            background: #eef3f8;
+            color: #243447;
+        }
+
+        header {
+            background: #17446e;
+            color: white;
+            text-align: center;
+            padding: 35px;
+        }
+
+        nav {
+            background: #123653;
+            padding: 15px;
+            text-align: center;
+        }
+
+        nav a {
+            color: white;
+            margin: 0 15px;
+            text-decoration: none;
+        }
+
+        .container {
+            max-width: 1100px;
+            margin: 30px auto;
+            padding: 20px;
+        }
+
+        .panel {
+            background: white;
+            padding: 25px;
+            margin-bottom: 25px;
+            border-radius: 12px;
+            box-shadow: 0 4px 15px #00000012;
+        }
+
+        .form-grid {
+            display: grid;
+            grid-template-columns: repeat(
+                auto-fit, minmax(220px, 1fr)
+            );
+            gap: 15px;
+        }
+
+        label {
+            display: block;
+            font-weight: bold;
+            margin-bottom: 8px;
+        }
+
+        input, select {
+            width: 100%;
+            padding: 12px;
+            border: 1px solid #ccc;
+            border-radius: 6px;
+            font-size: 15px;
+        }
+
+        button {
+            border: none;
+            border-radius: 6px;
+            padding: 12px 20px;
+            cursor: pointer;
+            color: white;
+            font-size: 15px;
+        }
+
+        .add-btn {
+            background: #17446e;
+            margin-top: 20px;
+        }
+
+        .edit-btn {
+            background: #2878b5;
+            margin-top: 15px;
+        }
+
+        .delete-btn {
+            background: #c0392b;
+            margin-top: 10px;
+        }
+
+        .room {
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            padding: 20px;
+            margin-bottom: 20px;
+        }
+
+        .message {
+            background: #e2edf7;
+            padding: 15px;
+            border-radius: 6px;
+            margin-bottom: 15px;
+        }
+
+        .note {
+            color: #777;
+            font-size: 14px;
+        }
+
+        footer {
+            text-align: center;
+            color: #777;
+            padding: 25px;
+        }
+
+        button:hover {
+            opacity: 0.85;
+        }
+    </style>
+</head>
+
+<body>
+
+<header>
+    <h1>管院教室管理後台</h1>
+    <p>Administrator Dashboard</p>
+</header>
+
+<nav>
+    <a href="/rooms">空間查詢</a>
+    <a href="/rooms/admin">教室管理</a>
+    <a href="/">預約管理系統</a>
+</nav>
+
+<div class="container">
+
+    {% with messages = get_flashed_messages() %}
+        {% for message in messages %}
+            <div class="message">
+                {{ message }}
+            </div>
+        {% endfor %}
+    {% endwith %}
+
+    <div class="panel">
+
+        <h2>新增教室</h2>
+
+        <form action="/rooms/add" method="POST">
+
+            <div class="form-grid">
+
+                <div>
+                    <label>教室名稱</label>
+                    <input name="room_name"
+                           placeholder="例如：管331"
+                           required>
+                </div>
+
+                <div>
+                    <label>教室位置</label>
+                    <input name="location"
+                           placeholder="管理學院3樓"
+                           required>
+                </div>
+
+                <div>
+                    <label>容納人數</label>
+                    <input type="number"
+                           name="capacity"
+                           min="1"
+                           required>
+                </div>
+
+                <div>
+                    <label>使用狀態</label>
+                    <select name="status">
+                        <option value="available">
+                            開放使用
+                        </option>
+                        <option value="unavailable">
+                            暫停使用
+                        </option>
+                    </select>
+                </div>
+
+            </div>
+            <div style="margin-top:20px;">
+                <label>教室照片路徑</label>
+                <input name="image_url"
+                    placeholder="例如：images/406cover.jpg">
+            </div>
+            <div style="margin-top:20px;">
+    <label>教室內部照片路徑</label>
+    <input name="interior_image"
+           placeholder="例如：images/406.jpg">
+</div>
+
+<div style="margin-top:20px;">
+    <label>360° 全景照片路徑</label>
+    <input name="panorama_image"
+           placeholder="沒有照片可以留空">
+</div>
+            <button class="add-btn" type="submit">
+                ＋ 新增教室
+            </button>
+
+        </form>
+
+    </div>
+
+    <div class="panel">
+
+        <h2>現有教室管理</h2>
+
+        {% for room in rooms %}
+
+        <div class="room">
+
+            <h3>{{ room.room_name }}</h3>
+
+            <form action="{{ url_for('room_edit', room_id=room.room_id) }}"
+                  method="POST">
+
+                <div class="form-grid">
+
+                    <div>
+                        <label>教室名稱</label>
+                        <input name="room_name"
+                               value="{{ room.room_name }}"
+                               required>
+                    </div>
+
+                    <div>
+                        <label>教室位置</label>
+                        <input name="location"
+                               value="{{ room.location or '' }}"
+                               required>
+                    </div>
+
+                    <div>
+                        <label>容納人數</label>
+                        <input type="number"
+                               name="capacity"
+                               value="{{ room.capacity or '' }}"
+                               min="1"
+                               required>
+                    </div>
+
+                    <div>
+                        <label>使用狀態</label>
+
+                        <select name="status">
+
+                            <option value="available"
+                                {% if room.status == 'available' %}
+                                    selected
+                                {% endif %}>
+                                開放使用
+                            </option>
+
+                            <option value="unavailable"
+                                {% if room.status == 'unavailable' %}
+                                    selected
+                                {% endif %}>
+                                暫停使用
+                            </option>
+
+                        </select>
+                    </div>
+
+                </div>
+                <div style="margin-top:20px;">
+                    <label>教室照片路徑</label>
+                    <input name="image_url"
+                        value="{{ room.image_url or '' }}"
+                        placeholder="例如：images/406cover.jpg">
+                </div>
+                <div style="margin-top:20px;">
+    <label>教室內部照片路徑</label>
+    <input name="interior_image"
+           value="{{ room.interior_image or '' }}">
+</div>
+
+<div style="margin-top:20px;">
+    <label>360° 全景照片路徑</label>
+    <input name="panorama_image"
+           value="{{ room.panorama_image or '' }}">
+</div>
+                <button class="edit-btn" type="submit">
+                    儲存修改
+                </button>
+
+            </form>
+
+            {% if room.room_id in [1, 2, 3] %}
+
+                <p class="note">
+                    此教室已綁定鑰匙，不可直接刪除。
+                </p>
+
+            {% else %}
+
+                <form action="{{ url_for('room_delete', room_id=room.room_id) }}"
+                      method="POST"
+                      onsubmit="return confirm('確定要刪除這間教室嗎？')">
+
+                    <button class="delete-btn" type="submit">
+                        刪除教室
+                    </button>
+
+                </form>
+
+            {% endif %}
+
+        </div>
+
+        {% endfor %}
+
+    </div>
+
+</div>
+
+<footer>
+    國立暨南國際大學管理學院｜教室管理模組
+</footer>
+
+</body>
+</html>
