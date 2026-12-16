@@ -14,6 +14,10 @@ def login_required(f):
     @wraps(f)
     def decorated_function(*args, **kwargs):
         if "user_id" not in session:
+            if request.endpoint == "home":
+                room_id = request.args.get("room_id", type=int)
+                if room_id and room_id > 0:
+                    session["pending_room_id"] = room_id
             return redirect(url_for("login"))
         return f(*args, **kwargs)
     return decorated_function
@@ -48,12 +52,15 @@ def login():
             if user and check_password_hash(
                 user["password_hash"], password
             ):
+                pending_room_id = session.get("pending_room_id")
                 session.clear()
                 session["user_id"] = user["user_id"]
                 session["username"] = user["username"]
                 session["name"] = user["name"]
                 session["role"] = user["role"]
 
+                if pending_room_id:
+                    return redirect(url_for("home", room_id=pending_room_id))
                 return redirect(url_for("home"))
 
             flash("帳號或密碼錯誤")
@@ -172,14 +179,19 @@ def reserve():
         conn.start_transaction()
 
         cursor.execute("""
-            SELECT room_id FROM rooms
+            SELECT room_id, status FROM rooms
             WHERE room_id = %s
             FOR UPDATE
         """, (room_id,))
 
-        if cursor.fetchone() is None:
+        room = cursor.fetchone()
+        if room is None:
             conn.rollback()
             return "場地不存在", 400
+
+        if room[1] != "available":
+            conn.rollback()
+            return "此教室暫停借用，請選擇其他教室", 409
 
         cursor.execute("""
             SELECT COUNT(*) FROM reservations
@@ -243,9 +255,9 @@ def reserve():
             if quantity == 0:
                 continue
             key_rooms = {
-                "會議室A鑰匙": "1",
-                "會議室B鑰匙": "2",
-                "多功能教室鑰匙": "3"
+                "406鑰匙": "1",
+                "428鑰匙": "2",
+                "管371鑰匙": "3"
             }
 
             if item_name in key_rooms:
@@ -475,6 +487,7 @@ def return_items(reservation_id):
         conn.close()
 
     return redirect(url_for("home"))
+
 @app.route("/courses/add", methods=["POST"])
 def add_course():
     if session.get("role") not in ["teacher", "admin"]:
@@ -857,6 +870,189 @@ def move_course(course_id):
     except mysql.connector.Error:
         conn.rollback()
         return jsonify({"error": "課程移動失敗"}), 500
+
+    finally:
+        cursor.close()
+        conn.close()
+
+    # ===== 管院空間查詢模組 =====
+
+@app.route("/rooms")
+def room_list():
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+
+    try:
+        cursor.execute("SELECT * FROM rooms ORDER BY room_id")
+        rooms = cursor.fetchall()
+
+        return render_template("rooms.html", rooms=rooms)
+
+    finally:
+        cursor.close()
+        conn.close()
+        # ===== 教室管理功能 =====
+
+@app.route("/rooms/admin")
+@admin_required
+def room_admin():
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+
+    try:
+        cursor.execute("SELECT * FROM rooms ORDER BY room_id")
+        rooms = cursor.fetchall()
+        return render_template("room_admin.html", rooms=rooms)
+    finally:
+        cursor.close()
+        conn.close()
+
+
+@app.route("/rooms/add", methods=["POST"])
+@admin_required
+def room_add():
+    conn = get_db_connection()
+    cursor = conn.cursor()
+
+    try:
+        cursor.execute("""
+            INSERT INTO rooms
+            (room_name, location, capacity, status,
+             image_url, interior_image, panorama_image)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
+        """, (
+            request.form["room_name"],
+            request.form["location"],
+            request.form["capacity"],
+            request.form["status"],
+            request.form.get("image_url", "").strip() or None,
+            request.form.get("interior_image", "").strip() or None,
+            request.form.get("panorama_image", "").strip() or None
+        ))
+        conn.commit()
+        flash("新增教室成功")
+
+    except mysql.connector.Error as e:
+        conn.rollback()
+        print("新增教室錯誤：", e)
+        flash("新增教室失敗")
+
+    finally:
+        cursor.close()
+        conn.close()
+
+    return redirect(url_for("room_admin"))
+
+
+
+@app.route("/rooms/edit/<int:room_id>", methods=["POST"])
+@admin_required
+def room_edit(room_id):
+    conn = get_db_connection()
+    cursor = conn.cursor()
+
+    try:
+        cursor.execute("""
+            UPDATE rooms
+            SET room_name=%s, location=%s,
+                capacity=%s, status=%s,
+                image_url=%s, interior_image=%s,
+                panorama_image=%s
+            WHERE room_id=%s
+        """, (
+            request.form["room_name"],
+            request.form["location"],
+            request.form["capacity"],
+            request.form["status"],
+            request.form.get("image_url", "").strip() or None,
+            request.form.get("interior_image", "").strip() or None,
+            request.form.get("panorama_image", "").strip() or None,
+            room_id
+        ))
+        conn.commit()
+        flash("修改教室成功")
+
+    except mysql.connector.Error as e:
+        conn.rollback()
+        print("修改教室錯誤：", e)
+        flash("修改教室失敗")
+
+    finally:
+        cursor.close()
+        conn.close()
+
+    return redirect(url_for("room_admin"))
+
+
+@app.route("/rooms/delete/<int:room_id>", methods=["POST"])
+@admin_required
+def room_delete(room_id):
+    conn = get_db_connection()
+    cursor = conn.cursor()
+
+    try:
+        if room_id in (1, 2, 3):
+            flash("此教室已綁定鑰匙，不可直接刪除")
+            return redirect(url_for("room_admin"))
+
+        cursor.execute("""
+            SELECT COUNT(*) FROM reservations
+            WHERE room_id=%s
+        """, (room_id,))
+
+        if cursor.fetchone()[0] > 0:
+            flash("此教室已有預約紀錄，不可刪除")
+        else:
+            cursor.execute("""
+                DELETE FROM rooms WHERE room_id=%s
+            """, (room_id,))
+            conn.commit()
+            flash("刪除教室成功")
+
+    except mysql.connector.Error:
+        conn.rollback()
+        flash("刪除教室失敗")
+
+    finally:
+        cursor.close()
+        conn.close()
+
+    return redirect(url_for("room_admin"))
+    # ===== 360度全景瀏覽 =====
+
+@app.route("/rooms/panorama/<int:room_id>")
+def room_panorama(room_id):
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+
+    try:
+        cursor.execute(
+            "SELECT * FROM rooms WHERE room_id=%s",
+            (room_id,)
+        )
+        room = cursor.fetchone()
+
+        if room is None:
+            return "教室不存在", 404
+
+        return render_template(
+            "room_panorama.html",
+            room=room
+        )
+    finally:
+        cursor.close()
+        conn.close()
+        # ===== 管院平面圖 =====
+
+@app.route("/rooms/map")
+def room_map():
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+
+    try:
+        cursor.execute("SELECT * FROM rooms ORDER BY room_id")
+        rooms = cursor.fetchall()
+        return render_template("room_map.html", rooms=rooms)
 
     finally:
         cursor.close()
