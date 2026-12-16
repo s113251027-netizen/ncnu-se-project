@@ -21,7 +21,7 @@ def schedule_issue(cursor, room, teacher, day, start, end, exclude=0):
     cursor.execute("SELECT room_id FROM rooms WHERE room_id=%s FOR UPDATE", (room,))
     if not cursor.fetchone():
         return "找不到教室"
-    cursor.execute("SELECT user_id FROM users WHERE user_id=%s FOR UPDATE", (teacher,))
+    cursor.execute("SELECT user_id FROM users WHERE user_id=%s AND role='teacher' AND account_status='approved' FOR UPDATE", (teacher,))
     if not cursor.fetchone():
         return "找不到教師"
     cursor.execute("""
@@ -65,6 +65,82 @@ def admin_required(f):
         return f(*args, **kwargs)
     return decorated_function
 
+def account_token():
+    if "account_token" not in session:
+        session["account_token"] = os.urandom(32).hex()
+    return session["account_token"]
+
+
+@app.route("/register", methods=["GET", "POST"])
+def register():
+    import re
+    if session.get("user_id"):
+        return redirect(url_for("home"))
+    if request.method == "GET":
+        return render_template("accounts.html", token=account_token(), review=False)
+    if request.form.get("token") != account_token():
+        return "頁面已過期，請重新開啟註冊頁。", 400
+    username = request.form.get("username", "").strip()
+    name = request.form.get("name", "").strip()
+    password = request.form.get("password", "")
+    role = request.form.get("role", "")
+    if (not re.fullmatch(r"[a-zA-Z0-9_]{3,20}", username)
+            or not 1 <= len(name) <= 20 or role not in ("student", "teacher")
+            or not 8 <= len(password) <= 128 or password != request.form.get("confirm")):
+        flash("請確認姓名、帳號、申請身分及兩次密碼是否符合要求。")
+        return redirect(url_for("register"))
+    conn = get_db_connection()
+    cur = conn.cursor()
+    try:
+        cur.execute("SELECT user_id FROM users WHERE username=%s LIMIT 1", (username,))
+        if cur.fetchone():
+            flash("帳號已使用或已有申請，請改用其他帳號。")
+            return redirect(url_for("register"))
+        cur.execute("""INSERT INTO users (username, name, password_hash, role, account_status)
+                       VALUES (%s,%s,%s,%s,'pending')""",
+                    (username, name, generate_password_hash(password), role))
+        conn.commit()
+    except mysql.connector.IntegrityError:
+        conn.rollback()
+        flash("帳號無法建立，請確認是否重複。")
+        return redirect(url_for("register"))
+    finally:
+        cur.close()
+        conn.close()
+    flash("申請已送出，管理員核准後即可登入。")
+    return redirect(url_for("login"))
+
+
+@app.route("/admin/accounts", methods=["GET", "POST"])
+@admin_required
+def account_review():
+    if request.method == "POST" and request.form.get("token") != account_token():
+        return "頁面已過期，請重新載入。", 400
+    conn = get_db_connection()
+    cur = conn.cursor(dictionary=True)
+    try:
+        if request.method == "POST":
+            decision = request.form.get("decision")
+            uid = request.form.get("uid", type=int)
+            if not uid or decision not in ("approved", "rejected"):
+                return "請確認申請及審核選項。", 400
+            cur.execute("""UPDATE users SET account_status=%s
+                           WHERE user_id=%s AND account_status='pending'
+                           AND role IN ('student','teacher')""", (decision, uid))
+            changed = cur.rowcount
+            conn.commit()
+            flash("已完成審核。" if changed else "此申請已處理或不存在。")
+            return redirect(url_for("account_review"))
+        cur.execute("""SELECT user_id, username, name, role FROM users
+                       WHERE account_status='pending' AND role IN ('student','teacher')
+                       ORDER BY user_id""")
+        return render_template("accounts.html", review=True, token=account_token(),
+                               rows=cur.fetchall())
+    finally:
+        cur.close()
+        conn.close()
+
+
 @app.route("/login", methods=["GET", "POST"])
 def login():
     if request.method == "POST":
@@ -84,6 +160,10 @@ def login():
             if user and check_password_hash(
                 user["password_hash"], password
             ):
+                if user["account_status"] != "approved":
+                    flash("帳號尚待管理員審核。" if user["account_status"] == "pending"
+                          else "申請已退回，請聯絡管理員。")
+                    return redirect(url_for("login"))
                 pending_room_id = session.get("pending_room_id")
                 session.clear()
                 session["user_id"] = user["user_id"]
@@ -166,7 +246,7 @@ def home():
         cursor.execute("""
             SELECT user_id, name
             FROM users
-            WHERE role = 'teacher'
+            WHERE role = 'teacher' AND account_status = 'approved'
             ORDER BY name
         """)
         teachers = cursor.fetchall()
