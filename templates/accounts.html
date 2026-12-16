@@ -1,0 +1,34 @@
+<!doctype html><html lang="zh-Hant"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>暨大管院｜{{ '帳號審核' if review else '申請帳號' }}</title>
+<style>
+body{margin:0;background:#f0f4f8;color:#15334f;font:16px/1.6 system-ui}
+header{background:#173450;color:white;text-align:center;padding:26px;font-size:22px;font-weight:bold}
+main{max-width:620px;margin:4vh auto;padding:28px;background:white;border-radius:16px}
+input,select,button{font:inherit;padding:10px;border-radius:7px;border:1px solid #bccbd6}
+input,select{width:100%;box-sizing:border-box;margin:4px 0 14px}
+button{color:white;background:#173450;cursor:pointer;padding:9px 20px}
+.reject{background:#913c39}a{display:inline-block;color:#135489;margin-top:22px}
+article{border-top:1px solid #ccd8e0;padding:16px 0;overflow-wrap:anywhere}
+.notice{padding:10px;background:#fff4cb}h1{margin-top:0;font-size:26px}
+</style>
+<header>暨大管院空間借用系統</header><main>
+{% for msg in get_flashed_messages() %}<p class="notice">{{ msg }}</p>{% endfor %}
+{% if review %}
+<h1>帳號審核（{{ rows|length }}）</h1>
+<p>請先核對申請人的身分，尤其是教師資格。退回後該帳號無法登入。</p>
+{% for r in rows %}<article><b>{{ r.name }}</b> ｜ {{ r.username }} ｜ {{ '教師' if r.role=='teacher' else '學生' }}
+<form method="post"><input type="hidden" name="token" value="{{token}}"><input type="hidden" name="uid" value="{{r.user_id}}">
+<button name="decision" value="approved">核准</button>
+<button class="reject" name="decision" value="rejected">退回</button></form></article>
+{% else %}<p>目前沒有待審核的帳號。</p>{% endfor %}<a href="/">返回首頁</a>
+{% else %}
+<h1>申請帳號</h1><p>管理員核准後即可登入。</p>
+<form method="post"><input type="hidden" name="token" value="{{token}}">
+<label>姓名<input name="name" maxlength="20" required></label>
+<label>帳號（3～20 個英文字母、數字或底線）<input name="username" pattern="[a-zA-Z0-9_]{3,20}" autocomplete="username" required></label>
+<label>申請身分<select name="role"><option value="student">學生</option><option value="teacher">教師</option></select></label>
+<label>密碼（8～128 個字元）<input type="password" name="password" minlength="8" maxlength="128" autocomplete="new-password" required></label>
+<label>確認密碼<input type="password" name="confirm" minlength="8" maxlength="128" autocomplete="new-password" required></label>
+<button>送出申請</button></form><a href="/login">返回登入</a>
+{% endif %}</main></html>
