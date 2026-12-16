@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>修改課程</title>
+
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #f4f6f8;
+            margin: 0;
+            padding: 40px 20px;
+        }
+
+        .container {
+            max-width: 700px;
+            margin: auto;
+            background-color: white;
+            padding: 35px;
+            border-radius: 12px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.08);
+        }
+
+        h2 {
+            text-align: center;
+            color: #334155;
+            margin-bottom: 30px;
+        }
+
+        label {
+            display: block;
+            font-weight: bold;
+            margin-top: 20px;
+            margin-bottom: 8px;
+            color: #334155;
+        }
+
+        input, select {
+            width: 100%;
+            padding: 12px;
+            border: 1px solid #ccc;
+            border-radius: 6px;
+            box-sizing: border-box;
+            font-size: 16px;
+        }
+
+        .buttons {
+            display: flex;
+            gap: 15px;
+            margin-top: 25px;
+        }
+
+        button, .back {
+            padding: 12px 24px;
+            border: none;
+            border-radius: 6px;
+            color: white;
+            font-size: 16px;
+            cursor: pointer;
+            text-decoration: none;
+        }
+
+        button {
+            background-color: #007bff;
+        }
+
+        .back {
+            background-color: #475569;
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="container">
+
+    <h2>修改課程</h2>
+
+    <form action="/courses/edit/{{ course.course_id }}" method="POST">
+
+        <label>課程名稱</label>
+        <input type="text"
+               name="course_name"
+               value="{{ course.course_name }}"
+               required>
+
+        <label>上課教室</label>
+        <select name="room_id" required>
+
+            {% for room in rooms %}
+
+            <option value="{{ room.room_id }}"
+                {% if room.room_id == course.room_id %}
+                    selected
+                {% endif %}>
+
+                {{ room.room_name }}
+
+            </option>
+
+            {% endfor %}
+
+        </select>
+
+        <label>上課日期</label>
+        <input type="date"
+               name="course_date"
+               value="{{ course.course_date }}"
+               required>
+
+        <label>開始時間</label>
+        <input type="time"
+               name="start_time"
+               value="{{ '%05d' | format(0) if false else course.start_time }}"
+               required>
+
+        <label>結束時間</label>
+        <input type="time"
+               name="end_time"
+               value="{{ course.end_time }}"
+               required>
+
+        <div class="buttons">
+
+            <button type="submit">儲存修改</button>
+
+            <a href="/" class="back">取消修改</a>
+
+        </div>
+
+    </form>
+
+</div>
+
+</body>
+</html>
