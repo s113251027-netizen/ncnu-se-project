@@ -250,6 +250,26 @@
 </table>
 <hr>
 
+{% if session.get('role') == 'admin' %}
+<section style="background:#f1f6fb;padding:18px;border-radius:12px;margin:16px 0">
+<h2>排課衝突紀錄</h2>
+<p>最近 50 次被擋下的排課操作。這些變更未排入日曆，紀錄保留當時的資料。</p>
+{% if conflict_log is none %}
+<p>讀取失敗，請確認已執行 setup.sql。</p>
+{% else %}
+{% for entry in conflict_log %}
+<article style="background:white;border-left:4px solid #aa402c;padding:14px;margin:10px 0;overflow-wrap:anywhere">
+<small>{{ entry.logged_at }} ｜ {{ entry.action_name }}</small>
+<h3>{{ entry.requested_name }} ／ {{ entry.teacher_name }} ／ {{ entry.room_name }}</h3>
+<div>{{ entry.requested_day }}　{{ entry.starts_at }} ～ {{ entry.ends_at }}</div>
+<p style="color:#922d23;white-space:pre-line">{{ entry.conflict_detail }}</p>
+</article>
+{% else %}
+<p>目前沒有排課衝突紀錄</p>
+{% endfor %}
+{% endif %}
+</section>
+{% endif %}
 <h2>每週課程日曆</h2>
 
 <div id="courseCalendar"></div>
@@ -371,18 +391,6 @@
 </main>
 {% if session.get('role') == 'admin' %}
 <main id="admin" class="hidden">
-    <h2>管理員審核</h2>
-    <hr>
-
-    <h2>課程衝突查詢</h2>
-
-    <button onclick="loadCourseConflicts()">
-         查詢課程衝突
-    </button>
-
-    <div id="courseConflictResult"></div>
-
-    <hr>
     <table border="1" cellpadding="8"
            style="width:100%; border-collapse:collapse;">
         <thead>

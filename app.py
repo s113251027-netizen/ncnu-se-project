@@ -16,7 +16,7 @@ def class_in_room(cursor, room, day, start, end):
     return cursor.fetchone() is not None
 
 
-def schedule_issue(cursor, room, teacher, day, start, end, exclude=0):
+def schedule_issue(cursor, room, teacher, day, start, end, exclude=0, *, conn, action, title_requested):
     # 與借用流程共用教室鎖，同一教師的排課也要依序檢查。
     cursor.execute("SELECT room_id FROM rooms WHERE room_id=%s FOR UPDATE", (room,))
     if not cursor.fetchone():
@@ -25,19 +25,44 @@ def schedule_issue(cursor, room, teacher, day, start, end, exclude=0):
     if not cursor.fetchone():
         return "找不到教師"
     cursor.execute("""
-        SELECT 1 FROM reservations WHERE room_id=%s AND reservation_date=%s
-        AND status IN ('pending','approved')
-        AND start_time < %s AND end_time > %s LIMIT 1
+        SELECT reservation_id, start_time, end_time FROM reservations
+        WHERE room_id=%s AND reservation_date=%s AND status IN ('pending','approved')
+        AND start_time < %s AND end_time > %s
     """, (room, day, end, start))
-    if cursor.fetchone():
-        return "此教室已有待審核或已核准的預約，請改選時段。"
+    bookings = cursor.fetchall()
+    def fields(row):
+        return tuple(row.values()) if isinstance(row, dict) else row
+    details = [f"教室預約 #{i}（{st}～{et}）" for i, st, et in map(fields, bookings)]
     cursor.execute("""
-        SELECT 1 FROM courses WHERE course_id <> %s AND course_date=%s
-        AND (room_id=%s OR teacher_id=%s)
-        AND start_time < %s AND end_time > %s LIMIT 1
-    """, (exclude, day, room, teacher, end, start))
-    if cursor.fetchone():
-        return "教師或教室在此時段已有課程。"
+        SELECT c.course_name, u.name, r.room_name, c.start_time, c.end_time,
+               c.room_id=%s AS same_room, c.teacher_id=%s AS same_teacher
+        FROM courses c JOIN users u ON u.user_id=c.teacher_id
+        JOIN rooms r ON r.room_id=c.room_id
+        WHERE c.course_id <> %s AND c.course_date=%s
+        AND (c.room_id=%s OR c.teacher_id=%s)
+        AND c.start_time < %s AND c.end_time > %s
+    """, (room, teacher, exclude, day, room, teacher, end, start))
+    for title, who, where, st, et, sr, stch in map(fields, cursor.fetchall()):
+        reason = "教師及教室" if sr and stch else ("教室" if sr else "教師")
+        details.append(f"{reason}衝突｜{title}／{who}／{where}（{st}～{et}）")
+    if details:
+        message = ("此教室已有待審核或已核准的預約，請改選時段。" if bookings
+                   else "教師或教室在此時段已有課程。")
+        # All callers have only read/locked rows so far. Commit the log alone.
+        try:
+            cursor.execute("""
+                INSERT INTO course_conflict_log
+                (action_name, requested_name, teacher_name, room_name, requested_day,
+                 starts_at, ends_at, conflict_detail)
+                SELECT %s, %s, u.name, r.room_name, %s, %s, %s, %s
+                FROM users u CROSS JOIN rooms r WHERE u.user_id=%s AND r.room_id=%s
+            """, (action, title_requested, day, start, end, "\n".join(details), teacher, room))
+            conn.commit()
+        except mysql.connector.Error:
+            conn.rollback()
+            app.logger.exception("衝突紀錄寫入失敗")
+            return message + "（紀錄未儲存，請通知管理員。）"
+        return message
 
 
 def get_db_connection():
@@ -250,13 +275,22 @@ def home():
             ORDER BY name
         """)
         teachers = cursor.fetchall()
+        conflict_log = []
+        if session.get("role") == "admin":
+            try:
+                cursor.execute("SELECT * FROM course_conflict_log ORDER BY log_id DESC LIMIT 50")
+                conflict_log = cursor.fetchall()
+            except mysql.connector.Error:
+                app.logger.exception("衝突紀錄讀取失敗")
+                conflict_log = None
 
         return render_template(
+
             "index.html",
             rooms=rooms,
             items=items,
             reservations=reservations,
-            courses=courses,
+            courses=courses, conflict_log=conflict_log,
             teachers=teachers
         )
     finally:
@@ -423,10 +457,10 @@ def reserve():
 def review(reservation_id):
     status = request.form.get("status")
     review_comments = request.form.get("review_comment", "").strip()
-    
+
     print("表單欄位：", list(request.form.keys()))
     print("收到的審核意見：", repr(review_comments))
-    
+
     if status not in ("approved", "rejected"):
         return "審核狀態錯誤", 400
 
@@ -633,7 +667,7 @@ def add_course():
     cursor = conn.cursor()
 
     try:
-        issue = schedule_issue(cursor, room_id, teacher_id, course_date, start_time, end_time)
+        issue = schedule_issue(cursor, room_id, teacher_id, course_date, start_time, end_time, conn=conn, action="新增", title_requested=course_name)
         if issue:
             conn.rollback()
             return issue, 409
@@ -743,7 +777,7 @@ def edit_course(course_id):
 
             try:
                 issue = schedule_issue(cursor, room_id, course["teacher_id"], course_date,
-                                       start_time, end_time, course_id)
+                                       start_time, end_time, course_id, conn=conn, action="修改", title_requested=course_name)
                 if issue:
                     conn.rollback()
                     return issue, 409
@@ -783,7 +817,7 @@ def edit_course(course_id):
     finally:
         cursor.close()
         conn.close()
-    
+
 @app.route("/api/courses")
 @login_required
 def api_courses():
@@ -924,7 +958,7 @@ def move_course(course_id):
             return jsonify({"error": "找不到課程"}), 404
 
         issue = schedule_issue(cursor, course["room_id"], course["teacher_id"],
-                               course_date, start_time, end_time, course_id)
+                               course_date, start_time, end_time, course_id, conn=conn, action="拖曳", title_requested=course["course_name"])
         if issue:
             conn.rollback()
             return jsonify({"error": issue}), 409
@@ -1139,4 +1173,3 @@ def room_map():
 if __name__ == "__main__":
     app.run(debug=True)
 
-    
