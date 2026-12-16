@@ -75,6 +75,7 @@
             border-radius: 6px;
         }
     </style>
+ <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/index.global.min.js"></script>
 </head>
 
 <body>
@@ -87,8 +88,8 @@
 <main id="home">
     {% if session.get('user_id') %}
 <p>
-    目前登入者：{{ session.get('name') }}
-    （{{ '管理員' if session.get('role') == 'admin' else '學生' }}）
+    目前登入者：
+    {{ '管理員' if session['role'] == 'admin' else '老師' if session['role'] == 'teacher' else '學生' }}
 </p>
 
 <form action="/logout" method="POST" style="display: flex; justify-content: center;">
@@ -119,8 +120,127 @@
 <button onclick="showPage('weekly')">
     每週借用紀錄
 </button>
+{% if session.get('role') in ['teacher', 'admin'] %}
+<button onclick="showPage('courses')">
+    課程排課
+</button>
+{% endif %}
 </main>
+{% if session.get('role') in ['teacher', 'admin'] %}
+<main id="courses" class="hidden">
 
+    <h2>課程排課系統</h2>
+
+    <form action="/courses/add" method="POST">
+
+        <label>課程名稱</label>
+        <input type="text" name="course_name" required>
+{% if session.get('role') == 'admin' %}
+<label>授課教師</label>
+<select name="teacher_id" required>
+    <option value="">請選擇教師</option>
+    {% for teacher in teachers %}
+    <option value="{{ teacher.user_id }}">
+        {{ teacher.name }}
+    </option>
+    {% endfor %}
+</select>
+{% endif %}
+        <label>上課教室</label>
+        <select name="room_id" required>
+            <option value="">請選擇教室</option>
+            {% for room in rooms %}
+            <option value="{{ room.room_id }}">
+                {{ room.room_name }}
+            </option>
+            {% endfor %}
+        </select>
+
+        <label>上課日期</label>
+        <input type="date" name="course_date" required>
+
+        <label>開始時間</label>
+        <input type="time" name="start_time" required>
+
+        <label>結束時間</label>
+        <input type="time" name="end_time" required>
+
+        <button type="submit">新增課程</button>
+
+        <button type="button" onclick="showPage('home')">
+            返回首頁
+        </button>
+
+    </form>
+<hr>
+
+<h2>
+    {% if session.get('role') == 'admin' %}
+        所有課程清單
+    {% else %}
+        我的課程清單
+    {% endif %}
+</h2>
+
+<table border="1" style="width:100%; border-collapse:collapse; text-align:center;">
+    <thead>
+        <tr>
+            <th>課程名稱</th>
+            <th>授課老師</th>
+            <th>上課教室</th>
+            <th>上課日期</th>
+            <th>開始時間</th>
+            <th>結束時間</th>
+            <th>操作</th>
+        </tr>
+    </thead>
+
+    <tbody>
+        {% for course in courses %}
+        <tr>
+            <td>{{ course.course_name }}</td>
+            <td>{{ course.teacher_name }}</td>
+            <td>{{ course.room_name }}</td>
+            <td>{{ course.course_date }}</td>
+            <td>{{ course.start_time }}</td>
+            <td>{{ course.end_time }}</td>
+           <td>
+    <div style="display:flex; justify-content:center; align-items:center; gap:8px;">
+
+        <button type="button"
+                style="background-color:#007bff; margin:0; padding:8px 12px; white-space:nowrap;"
+                onclick="window.location.href='/courses/edit/{{ course.course_id }}'">
+            修改
+        </button>
+
+        <form action="/courses/delete/{{ course.course_id }}"
+              method="POST"
+              style="margin:0; padding:0; width:auto;">
+            <button type="submit"
+                    style="background-color:#dc3545; margin:0; padding:8px 12px; white-space:nowrap;"
+                    onclick="return confirm('確定要刪除這門課程嗎？')">
+                刪除
+            </button>
+        </form>
+
+    </div>
+</td>
+            
+        </tr>
+        {% else %}
+        <tr>
+            <td colspan="7">目前沒有課程紀錄</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+<hr>
+
+<h2>每週課程日曆</h2>
+
+<div id="courseCalendar"></div>
+</main>
+{% endif %}
 <main id="reservation" class="hidden">
 
     <h2>教室預約申請</h2>
@@ -198,6 +318,7 @@
                 <th>預約日期</th>
                 <th>開始時間</th>
                 <th>結束時間</th>
+                <th>操作</th>
                 <th>借用用途</th>
                 <th>審核狀態</th>
             </tr>
@@ -238,7 +359,17 @@
 {% if session.get('role') == 'admin' %}
 <main id="admin" class="hidden">
     <h2>管理員審核</h2>
+    <hr>
 
+    <h2>課程衝突查詢</h2>
+
+    <button onclick="loadCourseConflicts()">
+         查詢課程衝突
+    </button>
+
+    <div id="courseConflictResult"></div>
+
+    <hr>
     <table border="1" cellpadding="8"
            style="width:100%; border-collapse:collapse;">
         <thead>
@@ -488,6 +619,145 @@ function filterKeys() {
 
 filterKeys();
 </script>
+<script>
+async function loadCourseConflicts() {
+    const result = document.getElementById(
+        "courseConflictResult"
+    );
 
+    try {
+        const response = await fetch("/api/course_conflicts");
+
+        if (!response.ok) {
+            throw new Error("查詢失敗");
+        }
+
+        const data = await response.json();
+
+        result.textContent = "";
+
+        if (data.length === 0) {
+            result.textContent = "目前沒有課程衝突";
+            result.style.color = "green";
+            return;
+        }
+
+        result.style.color = "red";
+
+        data.forEach(c => {
+            const item = document.createElement("p");
+            item.textContent =
+                c.course1 + " 與 " + c.course2 + " 發生衝突";
+            result.appendChild(item);
+        });
+
+    } catch (error) {
+        result.textContent = "查詢失敗，請重新嘗試";
+        result.style.color = "red";
+    }
+}
+</script>
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+    const calendarEl = document.getElementById("courseCalendar");
+
+    if (!calendarEl) return;
+
+    const isAdmin = {{ (session.get("role") == "admin") | tojson }};
+
+    const calendar = new FullCalendar.Calendar(calendarEl, {
+        initialView: "timeGridWeek",
+        locale: "zh-tw",
+        firstDay: 1,
+        allDaySlot: false,
+        slotMinTime: "07:00:00",
+        slotMaxTime: "22:00:00",
+        height: "auto",
+
+        editable: isAdmin,
+        eventStartEditable: isAdmin,
+        eventDurationEditable: false,
+
+        headerToolbar: {
+            left: "prev,next today",
+            center: "title",
+            right: "dayGridMonth,timeGridWeek"
+        },
+
+        buttonText: {
+            today: "今天",
+            month: "月",
+            week: "週"
+        },
+
+        events: "/api/courses",
+
+        eventDrop: async function (info) {
+            const event = info.event;
+
+            if (!isAdmin || !event.start || !event.end) {
+                info.revert();
+                return;
+            }
+
+            function formatDate(date) {
+                const y = date.getFullYear();
+                const m = String(date.getMonth() + 1).padStart(2, "0");
+                const d = String(date.getDate()).padStart(2, "0");
+                return `${y}-${m}-${d}`;
+            }
+
+            function formatTime(date) {
+                const h = String(date.getHours()).padStart(2, "0");
+                const m = String(date.getMinutes()).padStart(2, "0");
+                const s = String(date.getSeconds()).padStart(2, "0");
+                return `${h}:${m}:${s}`;
+            }
+
+            if (formatDate(event.start) !== formatDate(event.end)) {
+                info.revert();
+                alert("課程不可跨日");
+                return;
+            }
+
+            try {
+                const response = await fetch(
+                    `/api/courses/move/${event.id}`,
+                    {
+                        method: "POST",
+                        headers: {
+                            "Content-Type": "application/json"
+                        },
+                        body: JSON.stringify({
+                            course_date: formatDate(event.start),
+                            start_time: formatTime(event.start),
+                            end_time: formatTime(event.end)
+                        })
+                    }
+                );
+
+                const data = await response.json();
+
+                if (!response.ok || !data.success) {
+                    info.revert();
+                    alert(data.error || "課程移動失敗");
+                    return;
+                }
+
+                alert("課程移動成功");
+                location.reload();
+
+            } catch (error) {
+                info.revert();
+                alert("課程移動失敗，請重新嘗試");
+            }
+        }
+    });
+
+    calendar.render();
+
+    window.courseCalendar = calendar;
+});
+</script>
 </body>
 </html>

@@ -81,7 +81,28 @@ def home():
 
         cursor.execute("SELECT * FROM items")
         items = cursor.fetchall()
+        courses = []
 
+        if session.get("role") == "admin":
+            cursor.execute("""
+                SELECT c.*, r.room_name, u.name AS teacher_name
+                FROM courses c
+                JOIN rooms r ON c.room_id = r.room_id
+                JOIN users u ON c.teacher_id = u.user_id
+                ORDER BY c.course_date, c.start_time
+            """)
+            courses = cursor.fetchall()
+
+        elif session.get("role") == "teacher":
+            cursor.execute("""
+                SELECT c.*, r.room_name, u.name AS teacher_name
+                FROM courses c
+                JOIN rooms r ON c.room_id = r.room_id
+                JOIN users u ON c.teacher_id = u.user_id
+                WHERE c.teacher_id = %s
+                ORDER BY c.course_date, c.start_time
+            """, (session["user_id"],))
+            courses = cursor.fetchall()
         cursor.execute("""
             SELECT reservations.*, rooms.room_name,
                 (SELECT COUNT(*)
@@ -103,13 +124,22 @@ def home():
         """)
         reservations = cursor.fetchall()
 
+        cursor.execute("""
+            SELECT user_id, name
+            FROM users
+            WHERE role = 'teacher'
+            ORDER BY name
+        """)
+        teachers = cursor.fetchall()
+
         return render_template(
             "index.html",
             rooms=rooms,
             items=items,
-            reservations=reservations
+            reservations=reservations,
+            courses=courses,
+            teachers=teachers
         )
-
     finally:
         cursor.close()
         conn.close()
@@ -445,6 +475,392 @@ def return_items(reservation_id):
         conn.close()
 
     return redirect(url_for("home"))
+@app.route("/courses/add", methods=["POST"])
+def add_course():
+    if session.get("role") not in ["teacher", "admin"]:
+        return "沒有排課權限", 403
+
+    course_name = request.form.get("course_name")
+    room_id = request.form.get("room_id")
+    course_date = request.form.get("course_date")
+    start_time = request.form.get("start_time")
+    end_time = request.form.get("end_time")
+    if session.get("role") == "admin":
+        teacher_id = request.form.get("teacher_id")
+    else:
+        teacher_id = session.get("user_id")
+    if not all([course_name, room_id, course_date,
+                start_time, end_time, teacher_id]):
+        return "請填寫完整課程資料", 400
+
+    if end_time <= start_time:
+        return "結束時間必須晚於開始時間", 400
+
+    conn = mysql.connector.connect(**DB_CONFIG)
+    cursor = conn.cursor()
+
+    try:
+        cursor.execute("""
+            SELECT COUNT(*) FROM courses
+            WHERE room_id = %s
+            AND course_date = %s
+            AND start_time < %s
+            AND end_time > %s
+        """, (room_id, course_date, end_time, start_time))
+
+        if cursor.fetchone()[0] > 0:
+            return """
+            <script>
+                alert("此教室在該時段已有課程");
+                window.history.back();
+            </script>
+            """, 409
+
+        # 檢查教師排課衝突
+        cursor.execute("""
+            SELECT COUNT(*) FROM courses
+            WHERE teacher_id = %s
+            AND course_date = %s
+            AND start_time < %s
+            AND end_time > %s
+        """, (teacher_id, course_date, end_time, start_time))
+
+        if cursor.fetchone()[0] > 0:
+            return """
+            <script>
+                alert("教師在該時段已有其他課程");
+                window.history.back();
+            </script>
+            """, 409  
+        cursor.execute("""
+            INSERT INTO courses
+            (course_name, teacher_id, room_id,
+             course_date, start_time, end_time)
+            VALUES (%s, %s, %s, %s, %s, %s)
+        """, (
+            course_name, teacher_id, room_id,
+            course_date, start_time, end_time
+        ))
+
+        conn.commit()
+
+    except mysql.connector.Error:
+        conn.rollback()
+        return "新增課程失敗", 500
+
+    finally:
+        cursor.close()
+        conn.close()
+
+    return redirect(url_for("home"))
+@app.route("/courses/delete/<int:course_id>", methods=["POST"])
+@login_required
+def delete_course(course_id):
+
+    role = session.get("role")
+    user_id = session.get("user_id")
+
+    if role not in ["teacher", "admin"]:
+        return "沒有操作權限", 403
+
+    conn = get_db_connection()
+    cursor = conn.cursor()
+
+    try:
+        if role == "admin":
+            cursor.execute(
+                "DELETE FROM courses WHERE course_id = %s",
+                (course_id,)
+            )
+        else:
+            cursor.execute(
+                """DELETE FROM courses
+                   WHERE course_id = %s
+                   AND teacher_id = %s""",
+                (course_id, user_id)
+            )
+
+        if cursor.rowcount == 0:
+            conn.rollback()
+            return "課程不存在或沒有刪除權限", 404
+
+        conn.commit()
+
+    except mysql.connector.Error:
+        conn.rollback()
+        return "刪除課程失敗", 500
+
+    finally:
+        cursor.close()
+        conn.close()
+
+    return redirect(url_for("home"))
+@app.route("/courses/edit/<int:course_id>", methods=["GET", "POST"])
+@login_required
+def edit_course(course_id):
+
+    role = session.get("role")
+    user_id = session.get("user_id")
+
+    if role not in ["teacher", "admin"]:
+        return "沒有操作權限", 403
+
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+
+    try:
+        cursor.execute("""
+            SELECT * FROM courses
+            WHERE course_id = %s
+        """, (course_id,))
+
+        course = cursor.fetchone()
+
+        if not course:
+            return "找不到課程", 404
+
+        if role == "teacher" and course["teacher_id"] != user_id:
+            return "沒有修改權限", 403
+        if request.method == "POST":
+            course_name = request.form.get("course_name", "").strip()
+            room_id = request.form.get("room_id")
+            course_date = request.form.get("course_date")
+            start_time = request.form.get("start_time")
+            end_time = request.form.get("end_time")
+
+            if not all([course_name, room_id, course_date,
+                        start_time, end_time]):
+                return "請填寫完整資料", 400
+
+            if end_time <= start_time:
+                return "結束時間必須晚於開始時間", 400
+
+            try:
+                cursor.execute("""
+                    UPDATE courses
+                    SET course_name = %s,
+                        room_id = %s,
+                        course_date = %s,
+                        start_time = %s,
+                        end_time = %s
+                    WHERE course_id = %s
+                """, (
+                    course_name,
+                    room_id,
+                    course_date,
+                    start_time,
+                    end_time,
+                    course_id
+                ))
+
+                conn.commit()
+
+            except mysql.connector.Error:
+                conn.rollback()
+                return "修改課程失敗", 500
+
+            return redirect(url_for("home"))
+        cursor.execute("SELECT * FROM rooms")
+        rooms = cursor.fetchall()
+
+        return render_template(
+            "edit_course.html",
+            course=course,
+            rooms=rooms
+        )
+
+    finally:
+        cursor.close()
+        conn.close()
+    
+@app.route("/api/courses")
+@login_required
+def api_courses():
+    from flask import jsonify
+
+    if session.get("role") not in ["teacher", "admin"]:
+        return jsonify({"error": "沒有操作權限"}), 403
+
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+
+    try:
+        cursor.execute("""
+            SELECT c.*, r.room_name, u.name AS teacher_name
+            FROM courses c
+            JOIN rooms r ON c.room_id = r.room_id
+            JOIN users u ON c.teacher_id = u.user_id
+        """)
+
+        courses = cursor.fetchall()
+        events = []
+
+        for c in courses:
+            events.append({
+                "id": c["course_id"],
+                "title": f'{c["course_name"]} / {c["teacher_name"]} / {c["room_name"]}',
+                "start": f'{c["course_date"]}T{str(c["start_time"]).zfill(8)}',
+                "end": f'{c["course_date"]}T{str(c["end_time"]).zfill(8)}'
+            })
+
+        return jsonify(events)
+
+    finally:
+        cursor.close()
+        conn.close()
+
+@app.route("/api/course_conflicts")
+@login_required
+def api_course_conflicts():
+    from flask import jsonify
+
+    if session.get("role") != "admin":
+        return jsonify({"error": "沒有操作權限"}), 403
+
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+
+    try:
+        cursor.execute("""
+            SELECT
+                a.course_name AS course1,
+                b.course_name AS course2,
+                u1.name AS teacher1,
+                u2.name AS teacher2,
+                r1.room_name AS room1,
+                r2.room_name AS room2,
+                a.course_date,
+                a.start_time AS start1,
+                a.end_time AS end1,
+                b.start_time AS start2,
+                b.end_time AS end2,
+                CASE
+                    WHEN a.teacher_id = b.teacher_id
+                    AND a.room_id = b.room_id
+                    THEN '老師及教室衝突'
+                    WHEN a.teacher_id = b.teacher_id
+                    THEN '老師時間衝突'
+                    ELSE '教室時間衝突'
+                END AS conflict_type
+            FROM courses a
+            JOIN courses b
+                ON a.course_id < b.course_id
+                AND a.course_date = b.course_date
+                AND a.start_time < b.end_time
+                AND a.end_time > b.start_time
+                AND (
+                    a.teacher_id = b.teacher_id
+                    OR a.room_id = b.room_id
+                )
+            JOIN users u1 ON a.teacher_id = u1.user_id
+            JOIN users u2 ON b.teacher_id = u2.user_id
+            JOIN rooms r1 ON a.room_id = r1.room_id
+            JOIN rooms r2 ON b.room_id = r2.room_id
+            ORDER BY a.course_date, a.start_time
+        """)
+
+        conflicts = cursor.fetchall()
+
+        for c in conflicts:
+            c["course_date"] = str(c["course_date"])
+            for key in ["start1", "end1", "start2", "end2"]:
+                c[key] = str(c[key])
+
+        return jsonify(conflicts)
+
+    finally:
+        cursor.close()
+        conn.close()
+
+@app.route("/api/courses/move/<int:course_id>", methods=["POST"])
+@login_required
+def move_course(course_id):
+    from flask import jsonify
+    from datetime import date, time
+
+    if session.get("role") != "admin":
+        return jsonify({"error": "沒有操作權限"}), 403
+
+    data = request.get_json(silent=True) or {}
+
+    course_date = data.get("course_date")
+    start_time = data.get("start_time")
+    end_time = data.get("end_time")
+
+    try:
+        date.fromisoformat(course_date)
+        start = time.fromisoformat(start_time)
+        end = time.fromisoformat(end_time)
+    except (ValueError, TypeError):
+        return jsonify({"error": "日期或時間格式錯誤"}), 400
+
+    if end <= start:
+        return jsonify({"error": "時間設定錯誤"}), 400
+
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+
+    try:
+        cursor.execute("""
+            SELECT * FROM courses
+            WHERE course_id = %s
+        """, (course_id,))
+
+        course = cursor.fetchone()
+
+        if not course:
+            return jsonify({"error": "找不到課程"}), 404
+
+        cursor.execute("""
+            SELECT course_id
+            FROM courses
+            WHERE course_id != %s
+            AND course_date = %s
+            AND start_time < %s
+            AND end_time > %s
+            AND (
+                teacher_id = %s
+                OR room_id = %s
+            )
+            LIMIT 1
+        """, (
+            course_id,
+            course_date,
+            end_time,
+            start_time,
+            course["teacher_id"],
+            course["room_id"]
+        ))
+
+        if cursor.fetchone():
+            return jsonify({
+                "error": "教師或教室時間衝突"
+            }), 409
+
+        cursor.execute("""
+            UPDATE courses
+            SET course_date = %s,
+                start_time = %s,
+                end_time = %s
+            WHERE course_id = %s
+        """, (
+            course_date,
+            start_time,
+            end_time,
+            course_id
+        ))
+
+        conn.commit()
+
+        return jsonify({"success": True})
+
+    except mysql.connector.Error:
+        conn.rollback()
+        return jsonify({"error": "課程移動失敗"}), 500
+
+    finally:
+        cursor.close()
+        conn.close()
 if __name__ == "__main__":
     app.run(debug=True)
 
