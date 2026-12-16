@@ -8,6 +8,38 @@ from config import DB_CONFIG
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY") or os.urandom(32)
 
+def class_in_room(cursor, room, day, start, end):
+    cursor.execute("""
+        SELECT 1 FROM courses WHERE room_id=%s AND course_date=%s
+        AND start_time < %s AND end_time > %s LIMIT 1
+    """, (room, day, end, start))
+    return cursor.fetchone() is not None
+
+
+def schedule_issue(cursor, room, teacher, day, start, end, exclude=0):
+    # 與借用流程共用教室鎖，同一教師的排課也要依序檢查。
+    cursor.execute("SELECT room_id FROM rooms WHERE room_id=%s FOR UPDATE", (room,))
+    if not cursor.fetchone():
+        return "找不到教室"
+    cursor.execute("SELECT user_id FROM users WHERE user_id=%s FOR UPDATE", (teacher,))
+    if not cursor.fetchone():
+        return "找不到教師"
+    cursor.execute("""
+        SELECT 1 FROM reservations WHERE room_id=%s AND reservation_date=%s
+        AND status IN ('pending','approved')
+        AND start_time < %s AND end_time > %s LIMIT 1
+    """, (room, day, end, start))
+    if cursor.fetchone():
+        return "此教室已有待審核或已核准的預約，請改選時段。"
+    cursor.execute("""
+        SELECT 1 FROM courses WHERE course_id <> %s AND course_date=%s
+        AND (room_id=%s OR teacher_id=%s)
+        AND start_time < %s AND end_time > %s LIMIT 1
+    """, (exclude, day, room, teacher, end, start))
+    if cursor.fetchone():
+        return "教師或教室在此時段已有課程。"
+
+
 def get_db_connection():
     return mysql.connector.connect(**DB_CONFIG)
 def login_required(f):
@@ -193,6 +225,10 @@ def reserve():
             conn.rollback()
             return "此教室暫停借用，請選擇其他教室", 409
 
+        if class_in_room(cursor, room_id, reservation_date, start_time, end_time):
+            conn.rollback()
+            return "此教室在該時段已有課程，請選擇其他時間。", 409
+
         cursor.execute("""
             SELECT COUNT(*) FROM reservations
             WHERE room_id = %s
@@ -321,7 +357,7 @@ def review(reservation_id):
         conn.start_transaction()
 
         cursor.execute("""
-            SELECT status FROM reservations
+            SELECT status, room_id, reservation_date, start_time, end_time FROM reservations
             WHERE reservation_id = %s
             FOR UPDATE
         """, (reservation_id,))
@@ -331,6 +367,10 @@ def review(reservation_id):
         if row is None or row[0] != "pending":
             conn.rollback()
             return "預約不存在或已審核", 409
+
+        if status == "approved" and class_in_room(cursor, *row[1:]):
+            conn.rollback()
+            return "與既有課程衝突，無法核准。請退回這筆申請。", 409
 
         if status == "rejected":
 
@@ -513,38 +553,10 @@ def add_course():
     cursor = conn.cursor()
 
     try:
-        cursor.execute("""
-            SELECT COUNT(*) FROM courses
-            WHERE room_id = %s
-            AND course_date = %s
-            AND start_time < %s
-            AND end_time > %s
-        """, (room_id, course_date, end_time, start_time))
-
-        if cursor.fetchone()[0] > 0:
-            return """
-            <script>
-                alert("此教室在該時段已有課程");
-                window.history.back();
-            </script>
-            """, 409
-
-        # 檢查教師排課衝突
-        cursor.execute("""
-            SELECT COUNT(*) FROM courses
-            WHERE teacher_id = %s
-            AND course_date = %s
-            AND start_time < %s
-            AND end_time > %s
-        """, (teacher_id, course_date, end_time, start_time))
-
-        if cursor.fetchone()[0] > 0:
-            return """
-            <script>
-                alert("教師在該時段已有其他課程");
-                window.history.back();
-            </script>
-            """, 409  
+        issue = schedule_issue(cursor, room_id, teacher_id, course_date, start_time, end_time)
+        if issue:
+            conn.rollback()
+            return issue, 409
         cursor.execute("""
             INSERT INTO courses
             (course_name, teacher_id, room_id,
@@ -622,9 +634,10 @@ def edit_course(course_id):
     cursor = conn.cursor(dictionary=True)
 
     try:
+        conn.start_transaction(isolation_level="READ COMMITTED")
         cursor.execute("""
             SELECT * FROM courses
-            WHERE course_id = %s
+            WHERE course_id = %s FOR UPDATE
         """, (course_id,))
 
         course = cursor.fetchone()
@@ -649,6 +662,11 @@ def edit_course(course_id):
                 return "結束時間必須晚於開始時間", 400
 
             try:
+                issue = schedule_issue(cursor, room_id, course["teacher_id"], course_date,
+                                       start_time, end_time, course_id)
+                if issue:
+                    conn.rollback()
+                    return issue, 409
                 cursor.execute("""
                     UPDATE courses
                     SET course_name = %s,
@@ -814,9 +832,10 @@ def move_course(course_id):
     cursor = conn.cursor(dictionary=True)
 
     try:
+        conn.start_transaction(isolation_level="READ COMMITTED")
         cursor.execute("""
             SELECT * FROM courses
-            WHERE course_id = %s
+            WHERE course_id = %s FOR UPDATE
         """, (course_id,))
 
         course = cursor.fetchone()
@@ -824,31 +843,11 @@ def move_course(course_id):
         if not course:
             return jsonify({"error": "找不到課程"}), 404
 
-        cursor.execute("""
-            SELECT course_id
-            FROM courses
-            WHERE course_id != %s
-            AND course_date = %s
-            AND start_time < %s
-            AND end_time > %s
-            AND (
-                teacher_id = %s
-                OR room_id = %s
-            )
-            LIMIT 1
-        """, (
-            course_id,
-            course_date,
-            end_time,
-            start_time,
-            course["teacher_id"],
-            course["room_id"]
-        ))
-
-        if cursor.fetchone():
-            return jsonify({
-                "error": "教師或教室時間衝突"
-            }), 409
+        issue = schedule_issue(cursor, course["room_id"], course["teacher_id"],
+                               course_date, start_time, end_time, course_id)
+        if issue:
+            conn.rollback()
+            return jsonify({"error": issue}), 409
 
         cursor.execute("""
             UPDATE courses
