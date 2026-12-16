@@ -1,0 +1,226 @@
+
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>教室詳細資訊</title>
+
+    <link rel="stylesheet"
+    href="https://cdn.jsdelivr.net/npm/pannellum@2.5.7/build/pannellum.css">
+
+    <script src="https://cdn.jsdelivr.net/npm/pannellum@2.5.7/build/pannellum.js"></script>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: Arial, sans-serif;
+            background: #eef3f8;
+            color: #243447;
+        }
+
+        header {
+            background: #17446e;
+            color: white;
+            padding: 35px;
+            text-align: center;
+        }
+
+        nav {
+            background: #123653;
+            text-align: center;
+            padding: 15px;
+        }
+
+        nav a {
+            color: white;
+            text-decoration: none;
+            margin: 0 15px;
+        }
+
+        .container {
+            max-width: 1100px;
+            margin: 30px auto;
+            padding: 20px;
+        }
+
+        .panel {
+            background: white;
+            padding: 25px;
+            margin-bottom: 25px;
+            border-radius: 12px;
+            box-shadow: 0 4px 15px #00000012;
+        }
+
+        .photo {
+            width: 100%;
+            max-height: 600px;
+            object-fit: contain;
+            border-radius: 10px;
+        }
+
+        #panorama {
+            width: 100%;
+            height: 500px;
+            border-radius: 12px;
+        }
+
+        .btn {
+            display: inline-block;
+            background: #17446e;
+            color: white;
+            padding: 12px 20px;
+            border-radius: 6px;
+            text-decoration: none;
+            margin: 5px;
+        }
+
+        .note {
+            color: #777;
+            font-size: 14px;
+        }
+
+        .available {
+            color: #16803d;
+            font-weight: bold;
+        }
+
+        .unavailable {
+            color: #c0392b;
+            font-weight: bold;
+        }
+    </style>
+</head>
+
+<body>
+
+<header>
+    <h1>{{ room.room_name }}｜空間詳細資訊</h1>
+    <p>暨大管理學院空間查詢系統</p>
+</header>
+
+<nav>
+    <a href="/rooms">空間查詢</a>
+    <a href="/rooms/map">管院平面圖</a>
+    <a href="/">場地預約</a>
+
+    {% if session.get("role") == "admin" %}
+        <a href="/rooms/admin">教室管理</a>
+    {% endif %}
+</nav>
+
+<div class="container">
+
+    <div class="panel">
+
+        <h2>教室基本資訊</h2>
+
+        <p>教室名稱：{{ room.room_name }}</p>
+        <p>位置：{{ room.location }}</p>
+        <p>容納人數：{{ room.capacity }} 人</p>
+
+        {% if room.status == "available" %}
+            <p class="available">● 開放使用</p>
+        {% else %}
+            <p class="unavailable">● 暫停使用</p>
+        {% endif %}
+
+    </div>
+
+    <div class="panel">
+
+        <h2>教室外觀</h2>
+
+        {% if room.image_url %}
+
+            <img class="photo"
+                 src="{{ url_for('static', filename=room.image_url) }}"
+                 alt="教室外觀">
+
+        {% else %}
+
+            <p class="note">目前尚未提供教室外觀照片。</p>
+
+        {% endif %}
+
+    </div>
+
+    <div class="panel">
+
+        <h2>教室內部環境</h2>
+
+        {% if room.interior_image %}
+
+            <img class="photo"
+                 src="{{ url_for('static', filename=room.interior_image) }}"
+                 alt="教室內部">
+
+        {% else %}
+
+            <p class="note">目前尚未提供室內照片。</p>
+
+        {% endif %}
+
+    </div>
+
+    <div class="panel">
+
+        <h2>360° 全景瀏覽</h2>
+
+        {% if room.panorama_image %}
+
+           <p>使用滑鼠拖曳觀看全景，滾輪可以放大及縮小。</p>
+
+<p class="note">
+    本全景圖由 AI 參考實際教室照片生成，
+    僅供空間導覽示意，非實際360°拍攝。
+</p>
+
+            <div id="panorama"></div>
+
+            <script>
+                pannellum.viewer("panorama", {
+                    "type": "equirectangular",
+                    "panorama": {{ url_for('static', filename=room.panorama_image) | tojson }},
+                    "autoLoad": true,
+                    "showZoomCtrl": true,
+                    "showFullscreenCtrl": true
+                });
+            </script>
+
+        {% else %}
+
+            <p class="note">
+                本教室尚未提供360°全景照片，
+                請參考上方實際室內照片。
+            </p>
+
+        {% endif %}
+
+    </div>
+
+    <p class="note">
+        教室照片參考來源：
+        <a href="https://www.ibs.ncnu.edu.tw/index.php/resources/space-classroom"
+           target="_blank" rel="noopener">
+            國立暨南國際大學國際企業學系
+        </a>
+    </p>
+
+    <a class="btn" href="/rooms">返回空間查詢</a>
+
+{% if room.status == "available" %}
+    <a class="btn"
+       href="{{ url_for('home', room_id=room.room_id) }}">
+        前往場地預約
+    </a>
+{% endif %}
+
+</div>
+
+</body>
+</html>

@@ -1,0 +1,376 @@
+
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>管院空間平面圖</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: Arial, sans-serif;
+            background: #eef3f8;
+            color: #243447;
+        }
+
+        header {
+            background: #17446e;
+            color: white;
+            text-align: center;
+            padding: 35px;
+        }
+
+        nav {
+            background: #123653;
+            text-align: center;
+            padding: 15px;
+        }
+
+        nav a {
+            display: inline-block;
+            color: white;
+            text-decoration: none;
+            margin: 6px 15px;
+        }
+
+        .container {
+            max-width: 1000px;
+            margin: 30px auto;
+            padding: 20px;
+        }
+
+        .panel {
+            background: white;
+            border-radius: 12px;
+            padding: 30px;
+            box-shadow: 0 4px 15px #00000012;
+        }
+
+        .floor-tabs {
+            display: flex;
+            gap: 12px;
+            margin: 25px 0;
+        }
+
+        .floor-btn {
+            flex: 1;
+            padding: 14px;
+            font-size: 17px;
+            font-weight: bold;
+            border: 2px solid #17446e;
+            border-radius: 8px;
+            background: white;
+            color: #17446e;
+            cursor: pointer;
+        }
+
+        .floor-btn.active {
+            background: #17446e;
+            color: white;
+        }
+
+        .floor-section {
+            display: none;
+        }
+
+        .floor-section.active {
+            display: block;
+        }
+
+        .floor-map {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 15px;
+            background: #dbe7f2;
+            border: 3px solid #17446e;
+            border-radius: 10px;
+            padding: 20px;
+        }
+
+        .room {
+            background: white;
+            border: 2px solid #17446e;
+            border-radius: 8px;
+            min-height: 190px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            text-decoration: none;
+            color: #17446e;
+            transition: 0.2s;
+            text-align: center;
+            padding: 20px;
+        }
+
+        .room:hover {
+            background: #17446e;
+            color: white;
+            transform: translateY(-3px);
+        }
+
+        .room h2 {
+            margin: 10px 0;
+            font-size: 30px;
+        }
+
+        .room p {
+            margin: 8px 0;
+        }
+
+        .large-room {
+            grid-column: 1 / -1;
+        }
+
+        .room-icon {
+            font-size: 32px;
+        }
+
+        .corridor {
+            grid-column: 1 / -1;
+            background: #cbd5e1;
+            padding: 25px;
+            text-align: center;
+            border-radius: 6px;
+            letter-spacing: 4px;
+        }
+
+        .entrance {
+            grid-column: 1 / -1;
+            background: #e2e8f0;
+            padding: 20px;
+            text-align: center;
+            border-radius: 8px;
+        }
+
+        .available {
+            color: #16803d;
+            font-weight: bold;
+        }
+
+        .unavailable {
+            color: #c0392b;
+            font-weight: bold;
+        }
+
+        .room:hover span {
+            color: white;
+        }
+
+        .note {
+            color: #777;
+            font-size: 14px;
+            line-height: 1.8;
+        }
+
+        .legend {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 25px;
+            margin-top: 20px;
+        }
+
+        .empty {
+            grid-column: 1 / -1;
+            text-align: center;
+            padding: 20px;
+        }
+
+        footer {
+            text-align: center;
+            padding: 30px;
+            color: #777;
+        }
+
+        @media (max-width: 600px) {
+            .floor-map {
+                grid-template-columns: 1fr;
+            }
+
+            .panel {
+                padding: 15px;
+            }
+
+            .container {
+                padding: 12px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+<header>
+    <h1>暨大管院空間平面圖</h1>
+    <p>College of Management｜Floor Map</p>
+</header>
+
+<nav>
+    <a href="/rooms">空間查詢</a>
+    <a href="/rooms/map">管院平面圖</a>
+    <a href="/">場地預約</a>
+
+    {% if session.get("role") == "admin" %}
+        <a href="/rooms/admin">教室管理</a>
+    {% endif %}
+
+    {% if session.get("role") %}
+        <form action="/logout" method="POST"
+              style="display:inline;">
+            <button type="submit"
+                    style="background:none;border:none;color:white;font-size:16px;cursor:pointer;">
+                登出
+            </button>
+        </form>
+    {% else %}
+        <a href="/login">使用者登入</a>
+    {% endif %}
+</nav>
+
+<div class="container">
+
+    <div class="panel">
+
+        <h2>管理學院樓層導覽</h2>
+
+        <p>選擇樓層並點擊教室，即可查看詳細資訊及360°全景。</p>
+
+        <p class="note">
+            本圖為樓層與教室位置示意，
+            非管理學院實際建築格局，
+            請以校方正式平面圖為準。
+        </p>
+
+        <div class="floor-tabs">
+
+            <button class="floor-btn"
+                    type="button"
+                    data-floor="3"
+                    onclick="showFloor('3')">
+                管院 3樓
+            </button>
+
+            <button class="floor-btn active"
+                    type="button"
+                    data-floor="4"
+                    onclick="showFloor('4')">
+                管院 4樓
+            </button>
+
+        </div>
+
+        {% for floor in ['3', '4'] %}
+
+        <section id="floor{{ floor }}"
+                 class="floor-section {% if floor == '4' %}active{% endif %}">
+
+            <h2>管理學院 {{ floor }} 樓</h2>
+
+            <div class="floor-map">
+
+                {% for room in rooms if (floor ~ '樓') in (room.location or '') %}
+
+                <a class="room {% if floor == '3' %}large-room{% endif %}"
+                   href="{{ url_for('room_panorama', room_id=room.room_id) }}">
+
+                    <div class="room-icon">
+                        {% if room.room_id == 3 %}
+                            🏛️
+                        {% else %}
+                            🚪
+                        {% endif %}
+                    </div>
+
+                    <h2>{{ room.room_name }}</h2>
+
+                    {% if room.room_id == 1 %}
+                        <p>研究生研究室</p>
+                    {% elif room.room_id == 2 %}
+                        <p>系學會辦公室</p>
+                    {% elif room.room_id == 3 %}
+                        <p>會議廳</p>
+                    {% endif %}
+
+                    <p>容納 {{ room.capacity }} 人</p>
+
+                    {% if room.status == "available" %}
+                        <span class="available">
+                            ● 開放使用
+                        </span>
+                    {% else %}
+                        <span class="unavailable">
+                            ● 暫停使用
+                        </span>
+                    {% endif %}
+
+                    <p>點擊查看詳細資訊</p>
+
+                </a>
+
+                {% else %}
+
+                    <p class="empty">
+                        此樓層目前沒有教室資料。
+                    </p>
+
+                {% endfor %}
+
+                <div class="corridor">
+                    公共走廊（示意）
+                </div>
+
+                <div class="entrance">
+                    🚪 出入口（示意）
+                </div>
+
+            </div>
+
+        </section>
+
+        {% endfor %}
+
+        <div class="legend">
+            <span class="available">● 開放使用</span>
+            <span class="unavailable">● 暫停使用</span>
+        </div>
+
+        <p class="note">
+            教室資訊及開放狀態由系統資料庫即時讀取。
+        </p>
+
+    </div>
+
+</div>
+
+<footer>
+    國立暨南國際大學管理學院｜空間查詢模組
+</footer>
+
+<script>
+    function showFloor(floor) {
+
+        document.querySelectorAll('.floor-section')
+            .forEach(section => {
+                section.classList.remove('active');
+            });
+
+        document.querySelectorAll('.floor-btn')
+            .forEach(button => {
+                button.classList.toggle(
+                    'active',
+                    button.dataset.floor === floor
+                );
+            });
+
+        document.getElementById('floor' + floor)
+            .classList.add('active');
+    }
+</script>
+
+</body>
+</html>
