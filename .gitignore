@@ -3,3 +3,4 @@ venv/
 __pycache__/
 *.pyc
 *.sql
+!ncnu_se.sql
